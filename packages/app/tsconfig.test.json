@@ -1,8 +1,10 @@
 {
   "extends": "@repo/typescript-config/react-library.json",
   "compilerOptions": {
+    "allowJs": true,
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
-    "outDir": "../out-tsc/spec"
+    "outDir": "../out-tsc/spec",
+    "rootDir": "."
   }
 }

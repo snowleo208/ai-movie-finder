@@ -4,8 +4,12 @@ export default {
   preset: "ts-jest",
   testEnvironment: "jest-fixed-jsdom",
   transform: {
-    "^.+\\.tsx?$": ["ts-jest", { tsconfig: "tsconfig.test.json" }],
+    "^.+\\.[cm]?[tj]sx?$": ["ts-jest", { tsconfig: "tsconfig.test.json" }],
   },
+  transformIgnorePatterns: [
+    "node_modules/.pnpm/(?!(?:@open-draft\\+deferred-promise|rettime|until-async)@)",
+    "node_modules/(?!.pnpm|@open-draft/deferred-promise|rettime|until-async)",
+  ],
   "moduleNameMapper": {
     '^ai/rsc$': '<rootDir>/node_modules/ai/rsc/dist'
   },
