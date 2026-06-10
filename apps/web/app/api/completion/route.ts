@@ -21,7 +21,7 @@ export async function POST(req: Request) {
 
         if (!validationResult.success) {
             return new Response(
-                JSON.stringify({ error: "Invalid prompt structure", details: validationResult.error.errors }),
+                JSON.stringify({ error: "Invalid prompt structure", details: validationResult.error.issues }),
                 { status: 400, headers: { 'Content-Type': 'application/json' }, statusText: 'Invalid prompt structure' }
             );
         }
@@ -58,7 +58,7 @@ export async function POST(req: Request) {
         Do NOT include more than one movie. Only return one suggestion.`,
         });
 
-        return result.toDataStreamResponse();
+        return result.toTextStreamResponse();
     } catch (e) {
         console.error("Error processing request:", e);
         return new Response(

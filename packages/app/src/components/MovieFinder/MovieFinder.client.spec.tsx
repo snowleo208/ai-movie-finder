@@ -1,8 +1,8 @@
-import { screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { simulateReadableStream } from "ai";
 import { MovieFinder } from "./MovieFinder.client";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { renderWithProviders } from "../../utils/renderWithProviders";
 
@@ -13,28 +13,28 @@ const server = setupServer(
     http.post('/api/completion', async ({ request }) => {
         const data = await request.clone().json();
 
+        if (!data || typeof data !== "object" || !("prompt" in data) || typeof data.prompt !== "string") {
+            return HttpResponse.json({ error: "Invalid prompt" }, { status: 400 });
+        }
+
         const prompt = JSON.parse(data.prompt);
 
         const genreText = prompt.genre ? `${String(prompt.genre).toLowerCase()} movie` : 'movie';
         const hourText = prompt.hour ?? 'no length specified';
 
-        // https://ai-sdk.dev/docs/ai-sdk-core/testing#simulate-data-stream-protocol-responses
         const stream = simulateReadableStream({
             initialDelayInMs: 1,
             chunkDelayInMs: 5,
             chunks: [
-                `0:"This"\n`,
-                `0:" is a "\n`,
-                `0:"${hourText} example ${genreText}. "\n`,
-                `e:{"finishReason":"stop","usage":{"promptTokens":20,"completionTokens":50},"isContinued":false}\n`,
-                `d:{"finishReason":"stop","usage":{"promptTokens":20,"completionTokens":50}}\n`,
+                "This",
+                " is a ",
+                `${hourText} example ${genreText}. `,
             ],
         }).pipeThrough(new TextEncoderStream());
 
         return new HttpResponse(stream, {
             status: 200,
             headers: {
-                'X-Vercel-AI-Data-Stream': 'v1',
                 'Content-Type': 'text/plain; charset=utf-8',
             },
         });
@@ -93,7 +93,12 @@ describe("MovieFinder", () => {
     });
 
     it("stops when user clicked 'Stop' button", async () => {
-        const abortSpy = jest.spyOn(AbortController.prototype, 'abort');
+        server.use(
+            http.post('/api/completion', async () => {
+                await delay(5000);
+                return HttpResponse.text("Late response");
+            })
+        );
 
         renderComponent();
 
@@ -104,41 +109,18 @@ describe("MovieFinder", () => {
 
         expect(await screen.findByText("Loading...")).toBeInTheDocument();
 
-        expect(abortSpy).not.toHaveBeenCalled();
+        const stopButton = screen.getByRole("button", { name: "Stop" });
+        fireEvent.click(stopButton);
 
         await waitFor(() => {
             expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
         });
-
-        const stopButton = screen.getByRole("button", { name: "Stop" });
-        fireEvent.click(stopButton);
-
-
-        // Note: This test confirms that the Stop button triggers the SDK's abort logic.
-        // Due to MSW limitations, the mock fetch stream cannot respond to AbortSignal coming from Vercel ai-sdk.
-        // Unfortunately, this test does NOT verify that streaming is halted mid-request, it only asserts that .abort() was called.
-        expect(abortSpy).toHaveBeenCalledTimes(1);
     });
 
-    it("displays malformed chunks with an error message", async () => {
+    it("displays an error message when the response body is empty", async () => {
         server.use(
             http.post('/api/completion', () => {
-                const stream = simulateReadableStream({
-                    chunks: [
-                        `0:"First part "\n`,
-                        `⚠️bad data\n`,
-                        `0:"Second part"\n`,
-                        `d:{"finishReason":"stop"}\n`,
-                    ],
-                }).pipeThrough(new TextEncoderStream());
-
-                return new HttpResponse(stream, {
-                    status: 200,
-                    headers: {
-                        'X-Vercel-AI-Data-Stream': 'v1',
-                        'Content-Type': 'text/plain; charset=utf-8',
-                    },
-                });
+                return new HttpResponse(null, { status: 200 });
             })
         );
 
@@ -147,36 +129,15 @@ describe("MovieFinder", () => {
         const submitButton = screen.getByRole("button", { name: "Ask" });
         fireEvent.click(submitButton);
 
-        expect(await screen.findByText("Loading...")).toBeInTheDocument();
-
-        expect(await screen.findByText("First part")).toBeInTheDocument();
-
-
         const errorText = await screen.findByText("Sorry, something went wrong.");
         expect(errorText).toBeInTheDocument();
-
-        expect(screen.queryByText("Second part")).not.toBeInTheDocument();
-
     });
 
     it("displays an error message when there's a rate-limit error", async () => {
         server.use(
             http.post('/api/completion', () => {
-                const stream = simulateReadableStream({
-                    chunks: [
-                        `0:"First part "\n`,
-                        '3:"OpenAI: rate-limit exceeded"\n',
-                        'e:{"finishReason":"error","usage":{"promptTokens":20,"completionTokens":0},"isContinued":false}\n',
-                        'd:{"finishReason":"error","usage":{"promptTokens":20,"completionTokens":0}}\n',
-                    ],
-                }).pipeThrough(new TextEncoderStream());
-
-                return new HttpResponse(stream, {
-                    status: 200,
-                    headers: {
-                        'X-Vercel-AI-Data-Stream': 'v1',
-                        'Content-Type': 'text/plain; charset=utf-8',
-                    },
+                return new HttpResponse("Rate limit exceeded", {
+                    status: 429,
                 });
             })
         );
@@ -185,11 +146,6 @@ describe("MovieFinder", () => {
 
         const submitButton = screen.getByRole("button", { name: "Ask" });
         fireEvent.click(submitButton);
-
-        expect(await screen.findByText("Loading...")).toBeInTheDocument();
-
-        expect(await screen.findByText("First part")).toBeInTheDocument();
-
 
         const errorText = await screen.findByText("You have reached the limit of requests.");
         expect(errorText).toBeInTheDocument();

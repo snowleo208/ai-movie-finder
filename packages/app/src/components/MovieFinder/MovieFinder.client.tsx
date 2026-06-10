@@ -15,6 +15,7 @@ export const MovieFinder = () => {
   const { isLoading, stop, completion, error, setInput, handleSubmit } = useCompletion({
     api: '/api/completion',
     initialInput: JSON.stringify({ hour: LIST_OF_HOURS[selectedHour], genre: selectedGenre }),
+    streamProtocol: "text",
   });
 
   const isValidHour = (hour: string): hour is keyof typeof LIST_OF_HOURS => {
